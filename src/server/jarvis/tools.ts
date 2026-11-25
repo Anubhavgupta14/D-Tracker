@@ -1,9 +1,41 @@
 import { PEOPLE } from "@/lib/config";
+import { type Feeling, findWisdom } from "./gita";
 import { mailConfig, mailError, sendMail } from "./mail";
 
 /* Server-side tools. Each returns a plain object that goes back to Gemini. */
 
 type Result = Record<string, unknown>;
+
+/* ---------- Bhagavad Gita wisdom (console her when she's low/anxious/overthinking) ---------- */
+
+const FEELINGS: Feeling[] = [
+  "overthinking",
+  "anxiety",
+  "sadness",
+  "grief",
+  "fear",
+  "anger",
+  "guilt",
+  "loneliness",
+  "stress",
+  "hopelessness",
+  "attachment",
+  "peace",
+  "purpose",
+  "general",
+];
+
+export function gitaWisdom(args: Record<string, unknown>): Result {
+  const raw = String(args.feeling ?? "general") as Feeling;
+  const feeling = FEELINGS.includes(raw) ? raw : "general";
+  const about = String(args.about ?? "").slice(0, 400);
+  const verses = findWisdom(feeling, about, 3);
+  return {
+    verses,
+    guidance:
+      "Comfort her first in your own warm, gentle words — acknowledge what she feels. Then weave in ONE of these verses naturally: say the chapter and verse, give its meaning plainly (not word-for-word Sanskrit when spoken aloud), and relate it to her situation as a lived example. Never preach. Keep it to a few spoken sentences. If she seems in real crisis or hopeless about living, gently encourage her to reach a person she trusts or a helpline, and (in the app) that Help mode and calling Anubhav are right there.",
+  };
+}
 
 /* ---------- Tavily web search ---------- */
 

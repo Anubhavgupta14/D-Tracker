@@ -72,16 +72,20 @@ create table if not exists public.glow_looks (
 
 -- ---------- Live location ----------
 
--- A stretch of time she chose to share her location (or Help mode shared it).
+-- A stretch of time she chose to share her location (or Help mode / a request shared it).
 create table if not exists public.location_shares (
   id             uuid primary key,
-  reason         text not null default 'share' check (reason in ('share', 'sos')),
+  reason         text not null default 'share' check (reason in ('share', 'sos', 'request')),
   started_at     timestamptz not null default now(),
   ends_at        timestamptz not null,
   stopped_at     timestamptz,
   last_point_at  timestamptz
 );
 create index if not exists location_shares_started_idx on public.location_shares (started_at desc);
+-- Widen the reason check on an already-created table (safe to re-run).
+alter table public.location_shares drop constraint if exists location_shares_reason_check;
+alter table public.location_shares
+  add constraint location_shares_reason_check check (reason in ('share', 'sos', 'request'));
 
 -- The points her phone sent during a share.
 create table if not exists public.location_points (
@@ -96,6 +100,33 @@ create table if not exists public.location_points (
   created_at   timestamptz not null default now()
 );
 create index if not exists location_points_share_idx on public.location_points (share_id, recorded_at);
+
+-- ---------- Push + location-on-request ----------
+
+-- Expo push tokens from her phone (single-user app, so no owner column).
+-- Used for two things, both visible to her: a health check (an uninstalled app
+-- shows up as a 'not_registered' push receipt) and delivering a location request.
+create table if not exists public.push_tokens (
+  token         text primary key,
+  platform      text,
+  status        text not null default 'unknown' check (status in ('unknown', 'ok', 'not_registered')),
+  last_ticket   text,          -- Expo push ticket id, to look up the receipt later
+  ticket_at     timestamptz,   -- when that ticket was issued (receipts need ~15 min)
+  last_ping_at  timestamptz,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+
+-- An admin (parent) asked for a location. The phone fulfils it by starting a
+-- normal, VISIBLE foreground-service share — never a silent read.
+create table if not exists public.location_requests (
+  id          uuid primary key,
+  status      text not null default 'pending' check (status in ('pending', 'done')),
+  share_id    uuid references public.location_shares (id) on delete set null,
+  created_at  timestamptz not null default now(),
+  done_at     timestamptz
+);
+create index if not exists location_requests_pending_idx on public.location_requests (status, created_at desc);
 
 -- Wrong admin passcodes, to slow down guessing across every server instance.
 create table if not exists public.admin_login_failures (
@@ -117,7 +148,7 @@ end $$;
 do $$
 declare t text;
 begin
-  foreach t in array array['periods', 'day_logs', 'app_settings', 'jarvis_history', 'glow_profile'] loop
+  foreach t in array array['periods', 'day_logs', 'app_settings', 'jarvis_history', 'glow_profile', 'push_tokens'] loop
     execute format('drop trigger if exists touch_%1$s on public.%1$s', t);
     execute format('create trigger touch_%1$s before update on public.%1$s for each row execute function public.touch_updated_at()', t);
   end loop;
@@ -134,5 +165,7 @@ alter table public.glow_profile     enable row level security;
 alter table public.glow_looks       enable row level security;
 alter table public.location_shares       enable row level security;
 alter table public.location_points       enable row level security;
+alter table public.push_tokens           enable row level security;
+alter table public.location_requests     enable row level security;
 alter table public.admin_login_failures  enable row level security;
 -- (Intentionally no policies: anon/authenticated roles get nothing.)

@@ -12,7 +12,7 @@ import {
 import { getHistory, getSettings, saveHistory, updateSettings } from "@/server/db";
 import { generate } from "@/server/jarvis/gemini";
 import { systemPrompt, toolLabel } from "@/server/jarvis/prompt";
-import { reverseGeocode, sendToEngineer, webSearch } from "@/server/jarvis/tools";
+import { gitaWisdom, reverseGeocode, sendToEngineer, webSearch } from "@/server/jarvis/tools";
 import { requireSession, sameOrigin } from "@/server/session";
 
 export const config = {
@@ -158,7 +158,12 @@ async function runCalls(
       if (!kind) {
         result = { error: `Unknown tool ${call.name}` };
       } else if (kind === "server") {
-        result = call.name === "web_search" ? await webSearch(call.args) : await sendToEngineer(call.args);
+        result =
+          call.name === "web_search"
+            ? await webSearch(call.args)
+            : call.name === "gita_wisdom"
+              ? gitaWisdom(call.args)
+              : await sendToEngineer(call.args);
       } else if (kind === "action") {
         if (call.name === "call_engineer" && !body.context.canCall) {
           result = { error: "His phone number isn't set up in the app yet. Offer to email him instead." };
@@ -171,6 +176,16 @@ async function runCalls(
             status:
               "Help mode is counting down on her screen (5 s, she can cancel). When it starts, the siren and lights run and her location is emailed to Anubhav automatically; the screen has buttons to call or text him.",
           };
+        } else if (call.name === "recommend_songs") {
+          if (!body.context.helpMode) {
+            result = { error: "Song cards only show in the app; console her in words instead." };
+          } else {
+            send({ type: "action", call });
+            result = {
+              ok: true,
+              status: "A song card is on her screen with Spotify and YouTube links. Say one warm line about it; don't read the list aloud.",
+            };
+          }
         } else {
           send({ type: "action", call });
           result = { ok: true, status: "Done on her screen." };
@@ -196,6 +211,8 @@ function summarize(name: ToolName, r: Record<string, unknown>): string {
   switch (name) {
     case "web_search":
       return `${(r.results as unknown[] | undefined)?.length ?? 0} results`;
+    case "gita_wisdom":
+      return `${(r.verses as unknown[] | undefined)?.length ?? 0} verses`;
     case "send_to_engineer":
       return "Delivered to his inbox";
     case "get_location":

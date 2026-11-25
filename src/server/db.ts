@@ -150,9 +150,11 @@ export const removeLook = (id: string) =>
 
 /* ---------- Live location (she shares; the admin page reads) ---------- */
 
+export type ShareReason = "share" | "sos" | "request";
+
 export interface ShareRow {
   id: string;
-  reason: "share" | "sos";
+  reason: ShareReason;
   started_at: string;
   ends_at: string;
   stopped_at: string | null;
@@ -171,7 +173,7 @@ export interface PointRow {
 const SHARE_COLS = "id,reason,started_at,ends_at,stopped_at,last_point_at";
 const POINT_COLS = "lat,lng,accuracy,speed,battery,recorded_at";
 
-export const createShare = (row: { id: string; reason: "share" | "sos"; ends_at: string }) =>
+export const createShare = (row: { id: string; reason: ShareReason; ends_at: string }) =>
   rest("location_shares", { method: "POST", body: [row], prefer: "return=minimal" });
 
 export async function getShare(id: string): Promise<ShareRow | null> {
@@ -217,3 +219,63 @@ export async function recentAdminFailures(minutes: number): Promise<number> {
 
 export const recordAdminFailure = (ip: string) =>
   rest("admin_login_failures", { method: "POST", body: [{ ip: ip.slice(0, 64) }], prefer: "return=minimal" });
+
+/* ---------- Push tokens (her phone registers; the admin page pings) ---------- */
+
+export interface PushTokenRow {
+  token: string;
+  platform: string | null;
+  status: "unknown" | "ok" | "not_registered";
+  last_ticket: string | null;
+  ticket_at: string | null;
+  last_ping_at: string | null;
+}
+
+const PUSH_COLS = "token,platform,status,last_ticket,ticket_at,last_ping_at";
+
+/** Upsert a token her phone sent (resets status to 'unknown' so a stale uninstall flag clears). */
+export const savePushToken = (token: string, platform: string | null) =>
+  rest("push_tokens", {
+    method: "POST",
+    body: [{ token, platform, status: "unknown", updated_at: new Date().toISOString() }],
+    prefer: "resolution=merge-duplicates,return=minimal",
+  });
+
+export const listPushTokens = () => rest<PushTokenRow[]>(`push_tokens?select=${PUSH_COLS}&order=updated_at.desc`);
+
+export const updatePushToken = (token: string, patch: Partial<PushTokenRow>) =>
+  rest(`push_tokens?token=eq.${encodeURIComponent(token)}`, {
+    method: "PATCH",
+    body: { ...patch, updated_at: new Date().toISOString() },
+    prefer: "return=minimal",
+  });
+
+export const deletePushToken = (token: string) =>
+  rest(`push_tokens?token=eq.${encodeURIComponent(token)}`, { method: "DELETE" });
+
+/* ---------- Location requests (admin asks; her phone fulfils, visibly) ---------- */
+
+export interface LocationRequestRow {
+  id: string;
+  status: "pending" | "done";
+  share_id: string | null;
+  created_at: string;
+}
+
+export const createLocationRequest = (id: string) =>
+  rest("location_requests", { method: "POST", body: [{ id }], prefer: "return=minimal" });
+
+/** The newest request still waiting to be picked up by her phone, if any. */
+export async function getPendingRequest(): Promise<LocationRequestRow | null> {
+  const rows = await rest<LocationRequestRow[]>(
+    "location_requests?select=id,status,share_id,created_at&status=eq.pending&order=created_at.desc&limit=1",
+  );
+  return rows[0] ?? null;
+}
+
+export const markRequestDone = (id: string, shareId: string | null) =>
+  rest(`location_requests?id=eq.${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: { status: "done", share_id: shareId, done_at: new Date().toISOString() },
+    prefer: "return=minimal",
+  });

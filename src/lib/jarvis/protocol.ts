@@ -58,7 +58,9 @@ export type ToolName =
   | "get_location"
   | "send_to_engineer"
   | "web_search"
+  | "gita_wisdom"
   | "show_date_plan"
+  | "recommend_songs"
   | "open_comfort_tool"
   | "log_cycle"
   | "start_help_mode";
@@ -74,7 +76,9 @@ export const TOOL_KIND: Record<ToolName, "server" | "action" | "ask"> = {
   get_location: "ask",
   send_to_engineer: "server",
   web_search: "server",
+  gita_wisdom: "server",
   show_date_plan: "action",
+  recommend_songs: "action",
   open_comfort_tool: "action",
   log_cycle: "action",
   start_help_mode: "action",
@@ -154,6 +158,61 @@ export const FUNCTION_DECLARATIONS = [
     },
   },
   {
+    name: "gita_wisdom",
+    description:
+      "Fetch a few relevant Bhagavad Gita verses to console her. Use whenever she is overthinking, anxious, low, grieving, afraid, guilty, lonely, hopeless, angry, stressed, or carrying something heavy she can't say to anyone — ESPECIALLY things she can't share or discuss. Returns verses (chapter, verse, transliteration, English meaning); comfort her in your own words and weave in ONE as a living example. Not for emergencies (use start_help_mode) and not for factual lookups (use web_search).",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        feeling: {
+          type: "STRING",
+          enum: [
+            "overthinking",
+            "anxiety",
+            "sadness",
+            "grief",
+            "fear",
+            "anger",
+            "guilt",
+            "loneliness",
+            "stress",
+            "hopelessness",
+            "attachment",
+            "peace",
+            "purpose",
+            "general",
+          ],
+        },
+        about: { ...STR, description: "A few words on what's weighing on her, in her own terms, to pick fitting verses." },
+      },
+      required: ["feeling"],
+    },
+  },
+  {
+    name: "recommend_songs",
+    description:
+      "Show a card of 3-4 uplifting, motivational songs she can play, each opening in Spotify or YouTube. Use when she's feeling down, anxious or overthinking — ideally right after you've consoled her (often alongside gita_wisdom) to lift her mood. Suggest real, well-known songs that fit her moment; the app builds the Spotify/YouTube links from the title and artist, so give accurate titles and artists (no URLs).",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        intro: { ...STR, description: "One warm line introducing the songs, in Jarvis's voice." },
+        songs: {
+          type: "ARRAY",
+          items: {
+            type: "OBJECT",
+            properties: {
+              title: STR,
+              artist: STR,
+              why: { ...STR, description: "One short line on why it'll help her right now." },
+            },
+            required: ["title", "artist"],
+          },
+        },
+      },
+      required: ["songs"],
+    },
+  },
+  {
     name: "show_date_plan",
     description:
       "Display a date plan card on her screen. Call after researching real places with web_search. Costs are realistic estimates for two people in INR.",
@@ -226,7 +285,9 @@ export const FUNCTION_DECLARATIONS = [
 
 /** Tools only some clients can run. */
 export function declarationsFor(ctx: JarvisContext) {
-  return FUNCTION_DECLARATIONS.filter((d) => d.name !== "start_help_mode" || ctx.helpMode);
+  // start_help_mode and recommend_songs render on the app only.
+  const appOnly = new Set(["start_help_mode", "recommend_songs"]);
+  return FUNCTION_DECLARATIONS.filter((d) => !appOnly.has(d.name) || ctx.helpMode);
 }
 
 /* ---------- Stream events (newline-delimited JSON) ---------- */

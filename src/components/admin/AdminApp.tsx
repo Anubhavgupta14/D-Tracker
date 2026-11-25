@@ -10,7 +10,7 @@ const AdminMap = dynamic(() => import("./AdminMap"), {
 
 interface Share {
   id: string;
-  reason: "share" | "sos";
+  reason: "share" | "sos" | "request";
   started_at: string;
   ends_at: string;
   stopped_at: string | null;
@@ -195,12 +195,14 @@ function Dashboard({ onLocked }: { onLocked: () => void }) {
 
       <StatusCard active={active} last={viewingLive ? last : undefined} now={now} />
 
+      <Controls hasActive={Boolean(active)} onRequested={() => void load(null)} onLocked={onLocked} />
+
       {selected ? (
         <section className="card space-y-4 p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="font-display text-lg font-semibold">
-                {selected.reason === "sos" ? "🚨 Help mode" : "📍 Shared location"} · {fmtDateTime(selected.started_at)}
+                {shareLabel(selected.reason)} · {fmtDateTime(selected.started_at)}
               </p>
               <p className="text-sm text-ink-soft">
                 {points.length} point{points.length === 1 ? "" : "s"}
@@ -241,14 +243,15 @@ function Dashboard({ onLocked }: { onLocked: () => void }) {
               const live = active?.id === s.id;
               return (
                 <li key={s.id} className={`flex flex-wrap items-center gap-3 rounded-2xl p-3 ${on ? "bg-accent-soft" : ""}`}>
-                  <span className="text-2xl">{s.reason === "sos" ? "🚨" : "📍"}</span>
+                  <span className="text-2xl">{s.reason === "sos" ? "🚨" : "📍"}</span>{/* request & share share the pin */}
                   <button className="min-w-0 flex-1 text-left" onClick={() => setWant(s.id)}>
                     <p className="font-semibold">
                       {fmtDateTime(s.started_at)} → {fmtTime(s.stopped_at ?? s.ends_at)}
                       {live && <span className="ml-2 rounded-full bg-mint-soft px-2 py-0.5 text-xs font-bold text-mint">LIVE</span>}
                     </p>
                     <p className="text-sm text-ink-soft">
-                      {s.reason === "sos" ? "Help mode" : "She shared"} · {s.points ?? 0} points
+                      {s.reason === "sos" ? "Help mode" : s.reason === "request" ? "You requested" : "She shared"} ·{" "}
+                      {s.points ?? 0} points
                       {s.stopped_at && !live ? " · stopped by her" : ""}
                     </p>
                   </button>
@@ -262,6 +265,148 @@ function Dashboard({ onLocked }: { onLocked: () => void }) {
         </section>
       )}
     </div>
+  );
+}
+
+/* ---------------- Controls: request a location + check the install ---------------- */
+
+interface DeviceStatus {
+  platform: string | null;
+  status: "unknown" | "ok" | "not_registered";
+  last_ping_at: string | null;
+  awaiting_receipt: boolean;
+}
+
+function Controls({
+  hasActive,
+  onRequested,
+  onLocked,
+}: {
+  hasActive: boolean;
+  onRequested: () => void;
+  onLocked: () => void;
+}) {
+  const [busy, setBusy] = useState<"req" | "ping" | null>(null);
+  const [note, setNote] = useState("");
+  const [err, setErr] = useState("");
+  const [devices, setDevices] = useState<DeviceStatus[] | null>(null);
+
+  const loadStatus = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/app-status");
+      if (res.status === 401) return onLocked();
+      const j = (await res.json()) as { devices?: DeviceStatus[]; error?: string };
+      if (!res.ok) throw new Error(j.error ?? `Error ${res.status}`);
+      setDevices(j.devices ?? []);
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  }, [onLocked]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- kicking off the initial async load
+    void loadStatus();
+  }, [loadStatus]);
+
+  const request = async () => {
+    setBusy("req");
+    setErr("");
+    setNote("");
+    try {
+      const res = await fetch("/api/admin/request-location", { method: "POST" });
+      const j = (await res.json()) as { ok?: boolean; sent?: number; devices?: number; error?: string };
+      if (res.status === 401) return onLocked();
+      if (!res.ok) throw new Error(j.error ?? `Error ${res.status}`);
+      setNote(
+        `Request sent to ${j.sent}/${j.devices} device${j.devices === 1 ? "" : "s"}. Her phone will show a notice and start sharing — watch the map below. If it's off or offline, it'll share the next time she opens the app.`,
+      );
+      // Give the phone a moment to start the share, then refresh the map.
+      setTimeout(onRequested, 6000);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const ping = async () => {
+    setBusy("ping");
+    setErr("");
+    setNote("");
+    try {
+      const res = await fetch("/api/admin/app-status", { method: "POST" });
+      const j = (await res.json()) as { pinged?: number; note?: string; error?: string };
+      if (res.status === 401) return onLocked();
+      if (!res.ok) throw new Error(j.error ?? `Error ${res.status}`);
+      setNote(j.note ?? "Ping sent.");
+      void loadStatus();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const statusText = (d: DeviceStatus) =>
+    d.status === "ok"
+      ? "✅ Installed"
+      : d.status === "not_registered"
+        ? "❌ Looks uninstalled"
+        : d.awaiting_receipt
+          ? "⏳ Checking… (result in ~15 min)"
+          : "— Not checked yet";
+
+  return (
+    <section className="card space-y-4 p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-display text-lg font-semibold">Request &amp; status</h2>
+          <p className="text-sm text-ink-soft">
+            {hasActive ? "She's already sharing live right now." : "Ask her phone to share its location, or check the app is still installed."}
+          </p>
+        </div>
+        <button className="btn btn-primary" disabled={busy !== null} onClick={request}>
+          {busy === "req" ? "Sending…" : "📍 Request her location"}
+        </button>
+      </div>
+
+      <div className="rounded-2xl bg-bg p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm font-semibold">Is the app installed?</p>
+          <div className="flex items-center gap-2">
+            <button className="btn btn-ghost text-sm" disabled={busy !== null} onClick={ping}>
+              {busy === "ping" ? "Pinging…" : "Ping to check"}
+            </button>
+            <button className="btn btn-ghost text-sm" onClick={() => void loadStatus()}>
+              Refresh
+            </button>
+          </div>
+        </div>
+        {devices === null ? (
+          <p className="mt-2 text-sm text-ink-soft">Loading…</p>
+        ) : devices.length === 0 ? (
+          <p className="mt-2 text-sm text-ink-soft">No device registered yet. Open the app on her phone once while signed in.</p>
+        ) : (
+          <ul className="mt-2 space-y-1">
+            {devices.map((d, i) => (
+              <li key={i} className="flex items-center justify-between text-sm">
+                <span>{statusText(d)}</span>
+                <span className="text-ink-soft">
+                  {d.platform ?? "device"}
+                  {d.last_ping_at ? ` · pinged ${fmtDateTime(d.last_ping_at)}` : ""}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="mt-2 text-xs text-ink-soft">
+          A phone that&apos;s off or offline can&apos;t be checked — &quot;uninstalled&quot; means probably, not for sure.
+        </p>
+      </div>
+
+      {note && <p className="text-sm font-semibold text-mint">{note}</p>}
+      {err && <p className="text-sm font-semibold text-berry">{err}</p>}
+    </section>
   );
 }
 
@@ -307,6 +452,9 @@ function StatusCard({ active, last, now }: { active: Share | null; last?: Point;
 }
 
 /* ---------------- Helpers ---------------- */
+
+const shareLabel = (reason: Share["reason"]) =>
+  reason === "sos" ? "🚨 Help mode" : reason === "request" ? "📍 Requested location" : "📍 Shared location";
 
 const mapsLink = (p: Point) => `https://www.google.com/maps?q=${p.lat},${p.lng}`;
 
