@@ -332,3 +332,28 @@ export const listSongDedications = (limit = 20) =>
   rest<SongDedicationRow[]>(
     `song_dedications?select=id,track_id,title,artist,image,note,created_at&order=created_at.desc&limit=${limit}`,
   );
+
+/* ---------- Health: daily totals she chose to share ---------- */
+
+export interface HealthDayRow {
+  day: string; // YYYY-MM-DD
+  steps: number | null;
+  distance_km: number | null;
+  active_kcal: number | null;
+  total_kcal: number | null;
+  tdee_kcal: number | null;
+  weight_kg: number | null;
+  height_cm: number | null;
+  updated_at?: string;
+}
+
+export const upsertHealthDays = (rows: HealthDayRow[]) =>
+  rest("health_daily", { method: "POST", body: rows, prefer: UPSERT });
+
+export const listHealthDays = (days = 30) =>
+  rest<HealthDayRow[]>(
+    `health_daily?select=day,steps,distance_km,active_kcal,total_kcal,tdee_kcal,weight_kg,height_cm,updated_at&order=day.desc&limit=${days}`,
+  );
+
+/** She turned sharing off: forget everything she shared. */
+export const deleteAllHealthDays = () => rest("health_daily?day=not.is.null", { method: "DELETE" });

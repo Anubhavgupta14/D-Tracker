@@ -165,6 +165,22 @@ create table if not exists public.song_dedications (
 );
 create index if not exists song_dedications_created_idx on public.song_dedications (created_at desc);
 
+-- ---------- Health (only what she chooses to share) ----------
+
+-- One row per day of her Health Connect totals, sent by her phone ONLY while she has
+-- "Share with Anubhav" turned on in the app. Turning it off deletes every row.
+create table if not exists public.health_daily (
+  day          date primary key,
+  steps        int,
+  distance_km  numeric(6,2),
+  active_kcal  int,
+  total_kcal   int,
+  tdee_kcal    int,
+  weight_kg    numeric(5,1),
+  height_cm    int,
+  updated_at   timestamptz not null default now()
+);
+
 -- ---------- Keep updated_at fresh ----------
 
 create or replace function public.touch_updated_at() returns trigger
@@ -177,7 +193,7 @@ end $$;
 do $$
 declare t text;
 begin
-  foreach t in array array['periods', 'day_logs', 'app_settings', 'jarvis_history', 'glow_profile', 'push_tokens', 'spotify_account'] loop
+  foreach t in array array['periods', 'day_logs', 'app_settings', 'jarvis_history', 'glow_profile', 'push_tokens', 'spotify_account', 'health_daily'] loop
     execute format('drop trigger if exists touch_%1$s on public.%1$s', t);
     execute format('create trigger touch_%1$s before update on public.%1$s for each row execute function public.touch_updated_at()', t);
   end loop;
@@ -199,4 +215,5 @@ alter table public.location_requests     enable row level security;
 alter table public.admin_login_failures  enable row level security;
 alter table public.spotify_account       enable row level security;
 alter table public.song_dedications      enable row level security;
+alter table public.health_daily          enable row level security;
 -- (Intentionally no policies: anon/authenticated roles get nothing.)

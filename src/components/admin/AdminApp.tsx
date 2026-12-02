@@ -199,6 +199,8 @@ function Dashboard({ onLocked }: { onLocked: () => void }) {
 
       <Compose onLocked={onLocked} />
 
+      <HealthCard onLocked={onLocked} />
+
       <SpotifyCard onLocked={onLocked} />
 
       {selected ? (
@@ -513,6 +515,126 @@ function Compose({ onLocked }: { onLocked: () => void }) {
       {note && <p className="text-sm font-semibold text-mint">{note}</p>}
       {err && <p className="text-sm font-semibold text-berry">{err}</p>}
     </form>
+  );
+}
+
+/* ---------------- Her health: only what she shares from her Today card ---------------- */
+
+interface HealthDay {
+  day: string;
+  steps: number | null;
+  distance_km: number | null;
+  active_kcal: number | null;
+  total_kcal: number | null;
+  tdee_kcal: number | null;
+  weight_kg: number | null;
+  height_cm: number | null;
+  updated_at?: string;
+}
+
+const n0 = (v: number | null | undefined) => (v == null ? "—" : Math.round(Number(v)).toLocaleString("en-IN"));
+const dayLabel = (d: string) =>
+  new Date(`${d}T00:00:00`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
+
+function HealthCard({ onLocked }: { onLocked: () => void }) {
+  const [days, setDays] = useState<HealthDay[] | null>(null);
+  const [err, setErr] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/health");
+      if (res.status === 401) return onLocked();
+      const j = (await res.json()) as { days?: HealthDay[]; error?: string };
+      if (!res.ok) throw new Error(j.error ?? `Error ${res.status}`);
+      setDays(j.days ?? []);
+      setErr("");
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  }, [onLocked]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- kicking off the initial async load
+    void load();
+  }, [load]);
+
+  const latest = days?.[0];
+  const week = (days ?? []).slice(0, 7).filter((d) => d.steps != null);
+  const avgSteps = week.length ? week.reduce((s, d) => s + (d.steps ?? 0), 0) / week.length : null;
+  const body = (days ?? []).find((d) => d.weight_kg != null || d.height_cm != null || d.tdee_kcal != null);
+
+  return (
+    <section className="card space-y-4 p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-display text-lg font-semibold">👟 {PEOPLE.her}&apos;s health</h2>
+          <p className="text-sm text-ink-soft">
+            {latest?.updated_at ? `From Health Connect · updated ${fmtDateTime(latest.updated_at)}` : "From Health Connect, when she shares it."}
+          </p>
+        </div>
+        <button className="btn btn-ghost text-sm" onClick={() => void load()}>
+          Refresh
+        </button>
+      </div>
+
+      {err && <p className="text-sm font-semibold text-berry">{err}</p>}
+      {days === null && !err && <p className="text-sm text-ink-soft">Loading…</p>}
+      {days !== null && days.length === 0 && (
+        <p className="rounded-2xl bg-bg p-4 text-sm text-ink-soft">
+          Nothing shared yet. On her phone, the “Today&apos;s movement” card has a <b>Share with {PEOPLE.him}</b> switch. Once
+          she turns it on, her daily steps and calories show up here. If she turns it off, everything shared is deleted.
+        </p>
+      )}
+
+      {latest && (
+        <>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {[
+              { label: latest.day === new Date().toLocaleDateString("en-CA") ? "Steps today" : `Steps ${dayLabel(latest.day)}`, value: n0(latest.steps) },
+              { label: "Active kcal", value: n0(latest.active_kcal) },
+              { label: "Burned kcal", value: n0(latest.total_kcal) },
+              { label: "7-day avg steps", value: n0(avgSteps) },
+            ].map((t) => (
+              <div key={t.label} className="rounded-2xl bg-bg p-3">
+                <p className="text-xs font-semibold text-ink-soft">{t.label}</p>
+                <p className="font-display text-xl font-semibold">{t.value}</p>
+              </div>
+            ))}
+          </div>
+          {body && (
+            <p className="text-sm">
+              <span className="font-semibold">TDEE</span> {body.tdee_kcal ? `≈ ${n0(body.tdee_kcal)} kcal/day` : "—"}
+              {body.weight_kg ? ` · ${Number(body.weight_kg)} kg` : ""}
+              {body.height_cm ? ` · ${body.height_cm} cm` : ""}
+            </p>
+          )}
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="text-xs text-ink-soft">
+                <tr>
+                  <th className="py-2 pr-3 font-semibold">Day</th>
+                  <th className="py-2 pr-3 font-semibold">Steps</th>
+                  <th className="py-2 pr-3 font-semibold">Km</th>
+                  <th className="py-2 pr-3 font-semibold">Active</th>
+                  <th className="py-2 font-semibold">Burned</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {days!.map((d) => (
+                  <tr key={d.day}>
+                    <td className="py-2 pr-3">{dayLabel(d.day)}</td>
+                    <td className="py-2 pr-3 font-semibold">{n0(d.steps)}</td>
+                    <td className="py-2 pr-3">{d.distance_km == null ? "—" : Number(d.distance_km).toFixed(1)}</td>
+                    <td className="py-2 pr-3">{n0(d.active_kcal)}</td>
+                    <td className="py-2">{n0(d.total_kcal)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </section>
   );
 }
 
