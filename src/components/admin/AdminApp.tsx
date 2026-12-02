@@ -199,6 +199,8 @@ function Dashboard({ onLocked }: { onLocked: () => void }) {
 
       <Compose onLocked={onLocked} />
 
+      <SpotifyCard onLocked={onLocked} />
+
       {selected ? (
         <section className="card space-y-4 p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -511,6 +513,104 @@ function Compose({ onLocked }: { onLocked: () => void }) {
       {note && <p className="text-sm font-semibold text-mint">{note}</p>}
       {err && <p className="text-sm font-semibold text-berry">{err}</p>}
     </form>
+  );
+}
+
+/* ---------------- Spotify: connect his account (powers her "Us" tab and Jarvis's music) ---------------- */
+
+interface SpotifyState {
+  configured: boolean;
+  connected: boolean;
+  displayName: string | null;
+  reconnectBy: string | null;
+  daysLeft?: number | null;
+}
+
+const SPOTIFY_RESULT: Record<string, string> = {
+  connected: "Spotify connected. Your three playlists are ready in your library.",
+  denied: "You cancelled on Spotify's page.",
+  state_mismatch: "That sign-in link expired. Press Connect again.",
+  not_configured: "Add SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET to the server's environment first.",
+};
+
+function SpotifyCard({ onLocked }: { onLocked: () => void }) {
+  const [state, setState] = useState<SpotifyState | null>(null);
+  const [err, setErr] = useState("");
+  const [result] = useState(() => {
+    const q = new URLSearchParams(window.location.search);
+    const r = q.get("spotify");
+    if (!r) return "";
+    window.history.replaceState(null, "", window.location.pathname);
+    return SPOTIFY_RESULT[r] ?? `Spotify: ${q.get("message") ?? r}`;
+  });
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/spotify");
+      if (res.status === 401) return onLocked();
+      const j = (await res.json()) as SpotifyState & { error?: string };
+      if (!res.ok) throw new Error(j.error ?? `Error ${res.status}`);
+      const daysLeft = j.reconnectBy ? Math.ceil((Date.parse(j.reconnectBy) - Date.now()) / 86_400_000) : null;
+      setState({ ...j, daysLeft });
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  }, [onLocked]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- kicking off the initial async load
+    void load();
+  }, [load]);
+
+  const disconnect = async () => {
+    if (!confirm("Disconnect Spotify? Her Us tab stops working until you connect again.")) return;
+    await fetch("/api/admin/spotify", { method: "DELETE" }).catch(() => {});
+    void load();
+  };
+
+  const daysLeft = state?.daysLeft ?? null;
+
+  return (
+    <section className="card space-y-3 p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-display text-lg font-semibold">🎵 Spotify</h2>
+          <p className="text-sm text-ink-soft">
+            {!state
+              ? "Loading…"
+              : !state.configured
+                ? "Not set up on the server yet (SPOTIFY_CLIENT_ID / SPOTIFY_CLIENT_SECRET)."
+                : state.connected
+                  ? `Connected as ${state.displayName ?? "you"}. Add songs to “For ${PEOPLE.her} 💗” to dedicate them.`
+                  : `Connect your Spotify to power ${PEOPLE.her}'s Us tab.`}
+          </p>
+        </div>
+        {state?.configured && (
+          <div className="flex items-center gap-2">
+            <button
+              className="btn btn-primary"
+              // A full navigation on purpose: this API route redirects to Spotify's sign-in page.
+              // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+              onClick={() => window.location.assign("/api/admin/spotify/connect")}
+            >
+              {state.connected ? "Reconnect" : "Connect Spotify"}
+            </button>
+            {state.connected && (
+              <button className="btn btn-ghost text-sm" onClick={disconnect}>
+                Disconnect
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+      {state?.connected && daysLeft !== null && (
+        <p className={`text-xs ${daysLeft <= 14 ? "font-semibold text-berry" : "text-ink-soft"}`}>
+          Spotify makes you reconnect every 6 months: by {fmtDateTime(state.reconnectBy!)} ({daysLeft} days left).
+        </p>
+      )}
+      {result && <p className="text-sm font-semibold text-mint">{result}</p>}
+      {err && <p className="text-sm font-semibold text-berry">{err}</p>}
+    </section>
   );
 }
 

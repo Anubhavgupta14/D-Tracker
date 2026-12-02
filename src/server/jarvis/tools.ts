@@ -1,6 +1,8 @@
 import { PEOPLE } from "@/lib/config";
 import { type Feeling, findWisdom } from "./gita";
 import { mailConfig, mailError, sendMail } from "./mail";
+import { dedicateToHim, getHisRecent, getNowPlaying, getSongsForHer } from "../music";
+import { isTrackId, queueForHim, saveToOurs, searchTracks, SpotifyError, type Track } from "../spotify";
 
 /* Server-side tools. Each returns a plain object that goes back to Gemini. */
 
@@ -165,4 +167,73 @@ export async function sendToEngineer(args: Record<string, unknown>): Promise<Res
   } catch (e) {
     return { error: `Email failed: ${mailError(e)}` };
   }
+}
+
+/* ---------- Spotify (his account, used on her behalf) ---------- */
+
+const slim = (t: Track) => ({ track_id: t.id, title: t.title, artist: t.artist });
+
+export async function spotifyMusic(args: Record<string, unknown>): Promise<Result> {
+  const action = String(args.action ?? "");
+  const trackId = String(args.track_id ?? "");
+  try {
+    switch (action) {
+      case "his_recent": {
+        const [recent, now, forHer] = await Promise.all([getHisRecent(), getNowPlaying(), getSongsForHer()]);
+        return {
+          playing_now: now?.isPlaying ? slim(now.track) : null,
+          last_24_hours: recent.slice(0, 15).map((r) => ({ ...slim(r.track), plays: r.plays, last_played: r.lastPlayedAt })),
+          his_dedications_to_her: forHer.slice(0, 5).map((d) => ({ ...slim(d.track), added: d.addedAt })),
+        };
+      }
+      case "search": {
+        const tracks = await searchTracks(String(args.query ?? ""));
+        return tracks.length ? { tracks: tracks.map(slim) } : { error: "Nothing found on Spotify for that." };
+      }
+      case "save":
+        if (!isTrackId(trackId)) return { error: "Search first to get a track_id." };
+        await saveToOurs(trackId);
+        return { ok: true, saved_to: `${PEOPLE.her} & ${PEOPLE.him} 💞` };
+      case "dedicate": {
+        if (!isTrackId(trackId)) return { error: "Search first to get a track_id." };
+        const r = await dedicateToHim(trackId, typeof args.note === "string" ? args.note : undefined);
+        return { ok: true, dedicated: slim(r.track), emailed_him: r.emailed };
+      }
+      case "queue": {
+        if (!isTrackId(trackId)) return { error: "Search first to get a track_id." };
+        const t = await queueForHim(trackId);
+        return { ok: true, queued: slim(t), note: `It plays next on ${PEOPLE.him}'s Spotify.` };
+      }
+      default:
+        return { error: `Unknown action ${action}` };
+    }
+  } catch (e) {
+    if (e instanceof SpotifyError && e.code === "not_connected") {
+      return { error: `${PEOPLE.him} hasn't connected Spotify yet, so music features aren't available. Offer song ideas in words instead.` };
+    }
+    return { error: (e as Error).message };
+  }
+}
+
+/**
+ * recommend_songs cards: look each song up on Spotify so the card gets the exact track
+ * (album art, a direct link) instead of a search link. Best effort, a few seconds at most;
+ * anything not found keeps the title/artist search links.
+ */
+export async function withSpotifyTracks(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const songs = Array.isArray(args.songs) ? (args.songs as Record<string, unknown>[]) : [];
+  if (!songs.length) return args;
+  const lookup = Promise.all(
+    songs.map(async (s) => {
+      try {
+        const [t] = await searchTracks(`${String(s.title ?? "")} ${String(s.artist ?? "")}`);
+        return t ? { ...s, trackId: t.id, url: t.url, image: t.image } : s;
+      } catch {
+        return s;
+      }
+    }),
+  );
+  const timeout = new Promise<null>((r) => setTimeout(() => r(null), 4000));
+  const found = await Promise.race([lookup, timeout]);
+  return found ? { ...args, songs: found } : args;
 }

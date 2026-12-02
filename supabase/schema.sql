@@ -136,6 +136,35 @@ create table if not exists public.admin_login_failures (
 );
 create index if not exists admin_login_failures_at_idx on public.admin_login_failures (at);
 
+-- ---------- Music (Spotify) ----------
+
+-- His Spotify account, connected once from the admin page. Single row. Spotify
+-- refresh tokens last 6 months from authorized_at; after that he reconnects.
+create table if not exists public.spotify_account (
+  id                 int primary key default 1 check (id = 1),
+  refresh_token      text not null,
+  access_token       text,
+  access_expires_at  timestamptz,
+  authorized_at      timestamptz not null default now(),
+  display_name       text,
+  for_her_playlist   text,   -- he adds songs here; the newest is her song of the day
+  us_playlist        text,   -- songs she saves
+  from_her_playlist  text,   -- songs she dedicates to him
+  updated_at         timestamptz not null default now()
+);
+
+-- Songs she dedicated to him (also added to his "From her" playlist and emailed).
+create table if not exists public.song_dedications (
+  id          bigint generated always as identity primary key,
+  track_id    text not null,
+  title       text not null,
+  artist      text not null,
+  image       text,
+  note        text,
+  created_at  timestamptz not null default now()
+);
+create index if not exists song_dedications_created_idx on public.song_dedications (created_at desc);
+
 -- ---------- Keep updated_at fresh ----------
 
 create or replace function public.touch_updated_at() returns trigger
@@ -148,7 +177,7 @@ end $$;
 do $$
 declare t text;
 begin
-  foreach t in array array['periods', 'day_logs', 'app_settings', 'jarvis_history', 'glow_profile', 'push_tokens'] loop
+  foreach t in array array['periods', 'day_logs', 'app_settings', 'jarvis_history', 'glow_profile', 'push_tokens', 'spotify_account'] loop
     execute format('drop trigger if exists touch_%1$s on public.%1$s', t);
     execute format('create trigger touch_%1$s before update on public.%1$s for each row execute function public.touch_updated_at()', t);
   end loop;
@@ -168,4 +197,6 @@ alter table public.location_points       enable row level security;
 alter table public.push_tokens           enable row level security;
 alter table public.location_requests     enable row level security;
 alter table public.admin_login_failures  enable row level security;
+alter table public.spotify_account       enable row level security;
+alter table public.song_dedications      enable row level security;
 -- (Intentionally no policies: anon/authenticated roles get nothing.)

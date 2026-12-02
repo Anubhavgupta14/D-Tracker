@@ -63,7 +63,8 @@ export type ToolName =
   | "recommend_songs"
   | "open_comfort_tool"
   | "log_cycle"
-  | "start_help_mode";
+  | "start_help_mode"
+  | "spotify_music";
 
 /**
  * Where each tool runs:
@@ -82,6 +83,7 @@ export const TOOL_KIND: Record<ToolName, "server" | "action" | "ask"> = {
   open_comfort_tool: "action",
   log_cycle: "action",
   start_help_mode: "action",
+  spotify_music: "server",
 };
 
 export interface DatePlanStop {
@@ -268,6 +270,21 @@ export const FUNCTION_DECLARATIONS = [
           type: "ARRAY",
           items: { type: "STRING", enum: MOOD_IDS },
         },
+      },
+      required: ["action"],
+    },
+  },
+  {
+    name: "spotify_music",
+    description:
+      "Use Anubhav's Spotify (connected for her; she doesn't need her own account). Actions: 'his_recent' = songs he's played in the last 24 hours, what he's playing now, and his latest song dedications to her; 'search' = find real songs (needs query; returns track_ids); 'save' = add a song to their shared playlist; 'dedicate' = dedicate a song to Anubhav (adds it to his 'From her' playlist and emails him; optional short note in her words); 'queue' = play a song next on his Spotify, if it's open. Search first to get a track_id. Only save, dedicate or queue when she asks for it.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        action: { type: "STRING", enum: ["his_recent", "search", "save", "dedicate", "queue"] },
+        query: { ...STR, description: "For search: song title and artist." },
+        track_id: { ...STR, description: "For save, dedicate, queue: a track_id from search or his_recent." },
+        note: { ...STR, description: "For dedicate: optional note from her to him." },
       },
       required: ["action"],
     },

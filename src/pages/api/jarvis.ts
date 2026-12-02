@@ -12,7 +12,8 @@ import {
 import { getHistory, getSettings, saveHistory, updateSettings } from "@/server/db";
 import { generate } from "@/server/jarvis/gemini";
 import { systemPrompt, toolLabel } from "@/server/jarvis/prompt";
-import { gitaWisdom, reverseGeocode, sendToEngineer, webSearch } from "@/server/jarvis/tools";
+import { gitaWisdom, reverseGeocode, sendToEngineer, spotifyMusic, webSearch, withSpotifyTracks } from "@/server/jarvis/tools";
+import { musicContextLine } from "@/server/music";
 import { requireSession, sameOrigin } from "@/server/session";
 
 export const config = {
@@ -56,9 +57,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const tools = [{ functionDeclarations: declarationsFor(body.context) }];
 
   try {
-    const [history, settings] = await Promise.all([getHistory(), getSettings()]);
+    // His music is a nice-to-have: never let Spotify slow the reply by more than ~2.5 s.
+    const music = Promise.race([musicContextLine(), new Promise<null>((r) => setTimeout(() => r(null), 2500))]);
+    const [history, settings, musicLine] = await Promise.all([getHistory(), getSettings(), music]);
     const introduced = Boolean(settings?.jarvis_introduced);
-    const system = systemPrompt(body.context, introduced);
+    const system = systemPrompt(body.context, introduced, musicLine);
     const contents = trimHistory(history);
 
     let acted = false;
@@ -163,7 +166,9 @@ async function runCalls(
             ? await webSearch(call.args)
             : call.name === "gita_wisdom"
               ? gitaWisdom(call.args)
-              : await sendToEngineer(call.args);
+              : call.name === "spotify_music"
+                ? await spotifyMusic(call.args)
+                : await sendToEngineer(call.args);
       } else if (kind === "action") {
         if (call.name === "call_engineer" && !body.context.canCall) {
           result = { error: "His phone number isn't set up in the app yet. Offer to email him instead." };
@@ -180,7 +185,7 @@ async function runCalls(
           if (!body.context.helpMode) {
             result = { error: "Song cards only show in the app; console her in words instead." };
           } else {
-            send({ type: "action", call });
+            send({ type: "action", call: { ...call, args: await withSpotifyTracks(call.args) } });
             result = {
               ok: true,
               status: "A song card is on her screen with Spotify and YouTube links. Say one warm line about it; don't read the list aloud.",
@@ -215,6 +220,8 @@ function summarize(name: ToolName, r: Record<string, unknown>): string {
       return `${(r.verses as unknown[] | undefined)?.length ?? 0} verses`;
     case "send_to_engineer":
       return "Delivered to his inbox";
+    case "spotify_music":
+      return r.tracks ? `${(r.tracks as unknown[]).length} songs` : r.dedicated ? (r.emailed_him ? "Dedicated, he's been emailed" : "Dedicated") : r.saved_to ? "Saved" : r.queued ? "Queued on his Spotify" : "Got his music";
     case "get_location":
       return r.address ? String(r.address).split(",").slice(0, 2).join(",") : "Location received";
     default:

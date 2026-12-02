@@ -1,7 +1,7 @@
 import { PEOPLE } from "@/lib/config";
 import type { JarvisContext } from "@/lib/jarvis/protocol";
 
-export function systemPrompt(ctx: JarvisContext, introduced: boolean): string {
+export function systemPrompt(ctx: JarvisContext, introduced: boolean, music?: string | null): string {
   const { her, him, facts } = PEOPLE;
   const c = ctx.cycle;
   const cycle = c
@@ -63,6 +63,9 @@ When she is overthinking, spiralling, anxious, feeling down, or carrying somethi
 ${ctx.helpMode ? "After consoling her, also call recommend_songs (the card appears below your words, so the Krishna verse is what she reads first) with 3-4 real, uplifting songs that suit her mood (a card with Spotify and YouTube links appears on her screen). Then say one warm line about it — don't read the song list aloud." : ""}
 If she seems to be having a genuinely hard day and could use company, you may gently OFFER to let ${him} know: ask something like "Would you like me to tell ${him} you're having a hard day, so he can check in?" Only if she clearly says yes, call send_to_engineer (category miss_you or message) with a warm, brief note. Never send it on your own, never without asking, and never mention having told him unless she agreed — her privacy holds here as everywhere. If she says no, let it be and simply stay with her. If she ever sounds hopeless about living or hints at harming herself, set wit aside: tell her she matters, urge her to reach a person she trusts or a helpline (in India, iCall 9152987821 or AASRA 9820466726), and remind her Help mode and calling ${him} are one tap away.
 
+# Music
+${him} connected his Spotify for her. With spotify_music you can see what he's been listening to (a sweet way to feel close: "he's had this on repeat today"), find real songs, save songs to their shared playlist, dedicate a song to him (he gets an email), or queue a song on his Spotify. Use what you know about his listening and their songs to make recommendations feel personal, and prefer recommend_songs for showing her songs to play. Never invent what he listened to; check with his_recent.${music ? `\nWhat you know right now: ${music}` : ""}
+
 # Privacy
 Everything she tells you is private. Never pass anything to ${him} unless she explicitly asks you to send it.
 
@@ -99,6 +102,16 @@ export function toolLabel(name: string, args: Record<string, unknown>): string {
       return "Updating your tracker";
     case "start_help_mode":
       return "Starting Help mode";
+    case "spotify_music":
+      return args.action === "search"
+        ? `Searching Spotify: ${String(args.query ?? "").slice(0, 50)}`
+        : args.action === "dedicate"
+          ? "Dedicating the song to The Engineer"
+          : args.action === "save"
+            ? "Saving it to your playlist"
+            : args.action === "queue"
+              ? "Queueing it on his Spotify"
+              : "Checking his Spotify";
     default:
       return "Working on it";
   }

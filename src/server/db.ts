@@ -279,3 +279,48 @@ export const markRequestDone = (id: string, shareId: string | null) =>
     body: { status: "done", share_id: shareId, done_at: new Date().toISOString() },
     prefer: "return=minimal",
   });
+
+/* ---------- Music: his Spotify account + her dedications to him ---------- */
+
+export interface SpotifyAccountRow {
+  refresh_token: string;
+  access_token: string | null;
+  access_expires_at: string | null;
+  authorized_at: string;
+  display_name: string | null;
+  for_her_playlist: string | null;
+  us_playlist: string | null;
+  from_her_playlist: string | null;
+}
+
+const SPOTIFY_COLS =
+  "refresh_token,access_token,access_expires_at,authorized_at,display_name,for_her_playlist,us_playlist,from_her_playlist";
+
+export async function getSpotifyAccount(): Promise<SpotifyAccountRow | null> {
+  const rows = await rest<SpotifyAccountRow[]>(`spotify_account?select=${SPOTIFY_COLS}&id=eq.1`);
+  return rows[0] ?? null;
+}
+
+/** Insert or update the single row (id 1). */
+export const saveSpotifyAccount = (patch: Partial<SpotifyAccountRow>) =>
+  rest("spotify_account", { method: "POST", body: [{ id: 1, ...patch }], prefer: UPSERT });
+
+export const deleteSpotifyAccount = () => rest("spotify_account?id=eq.1", { method: "DELETE" });
+
+export interface SongDedicationRow {
+  id: number;
+  track_id: string;
+  title: string;
+  artist: string;
+  image: string | null;
+  note: string | null;
+  created_at: string;
+}
+
+export const addSongDedication = (row: Omit<SongDedicationRow, "id" | "created_at">) =>
+  rest("song_dedications", { method: "POST", body: [row], prefer: "return=minimal" });
+
+export const listSongDedications = (limit = 20) =>
+  rest<SongDedicationRow[]>(
+    `song_dedications?select=id,track_id,title,artist,image,note,created_at&order=created_at.desc&limit=${limit}`,
+  );
