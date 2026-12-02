@@ -301,9 +301,17 @@ export async function getSpotifyAccount(): Promise<SpotifyAccountRow | null> {
   return rows[0] ?? null;
 }
 
-/** Insert or update the single row (id 1). */
-export const saveSpotifyAccount = (patch: Partial<SpotifyAccountRow>) =>
-  rest("spotify_account", { method: "POST", body: [{ id: 1, ...patch }], prefer: UPSERT });
+/**
+ * Connecting: insert or replace the single row (id 1). Must include refresh_token: an
+ * upsert is an INSERT first, so a partial row fails the NOT NULL check even when the
+ * row already exists. Use updateSpotifyAccount for partial changes.
+ */
+export const saveSpotifyAccount = (row: Partial<SpotifyAccountRow> & { refresh_token: string }) =>
+  rest("spotify_account", { method: "POST", body: [{ id: 1, ...row }], prefer: UPSERT });
+
+/** Change some fields of the existing row (tokens after a refresh, playlist ids). */
+export const updateSpotifyAccount = (patch: Partial<SpotifyAccountRow>) =>
+  rest("spotify_account?id=eq.1", { method: "PATCH", body: patch, prefer: "return=minimal" });
 
 export const deleteSpotifyAccount = () => rest("spotify_account?id=eq.1", { method: "DELETE" });
 

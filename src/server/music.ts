@@ -35,16 +35,23 @@ export const getOurSongs = () => cached("ours", 30_000, () => ourSongs(50));
 
 /** Everything the "Us" tab opens with. Each part fails on its own, so one hiccup doesn't blank the screen. */
 export async function musicToday() {
-  const soft = async <T>(p: Promise<T>): Promise<T | null> => {
+  // What went wrong, per part, so the app can say so instead of looking empty.
+  const problems: Record<string, string> = {};
+  const soft = async <T>(part: string, p: Promise<T>): Promise<T | null> => {
     try {
       return await p;
     } catch (e) {
       if (e instanceof SpotifyError && e.code === "not_connected") throw e;
+      problems[part] = (e as Error).message.slice(0, 200);
       return null;
     }
   };
-  const [forHer, recent, now] = await Promise.all([soft(getSongsForHer()), soft(getHisRecent()), soft(getNowPlaying())]);
-  return { forHer: forHer ?? [], recent: recent ?? [], now };
+  const [forHer, recent, now] = await Promise.all([
+    soft("forHer", getSongsForHer()),
+    soft("recent", getHisRecent()),
+    soft("now", getNowPlaying()),
+  ]);
+  return { forHer: forHer ?? [], recent: recent ?? [], now, problems };
 }
 
 /* ============================================================

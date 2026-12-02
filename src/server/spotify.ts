@@ -1,5 +1,5 @@
 import { PEOPLE } from "@/lib/config";
-import { getSpotifyAccount, saveSpotifyAccount, type SpotifyAccountRow } from "./db";
+import { getSpotifyAccount, saveSpotifyAccount, updateSpotifyAccount, type SpotifyAccountRow } from "./db";
 
 /**
  * His Spotify account, used on her behalf. Only his account is ever connected (from the
@@ -135,7 +135,7 @@ async function accessToken(force = false): Promise<string> {
       const t = await tokenRequest({ grant_type: "refresh_token", refresh_token: row.refresh_token });
       if (!t.access_token) throw new SpotifyError("Spotify didn't return an access token.", 502);
       // Spotify may send a new refresh token; keep the old one when it doesn't.
-      await saveSpotifyAccount({
+      await updateSpotifyAccount({
         access_token: t.access_token,
         access_expires_at: expiresAt(t.expires_in),
         ...(t.refresh_token ? { refresh_token: t.refresh_token } : {}),
@@ -200,7 +200,37 @@ export async function spotifyStatus() {
     authorizedAt: row?.authorized_at ?? null,
     /** Spotify refresh tokens stop working 6 months after he authorised. */
     reconnectBy: row ? new Date(Date.parse(row.authorized_at) + REFRESH_LIFETIME_MS).toISOString() : null,
+    /** Which playlists the app actually uses, and what it reads from them right now. */
+    check: row ? await healthCheck(row) : null,
   };
+}
+
+/** For the admin page: the exact playlists in use and her current song of the day (or the error). */
+async function healthCheck(row: SpotifyAccountRow) {
+  const playlists = await Promise.all(
+    (Object.keys(PLAYLISTS) as PlaylistKey[]).map(async (key) => {
+      const id = row[key];
+      if (!id) return { key, name: PLAYLISTS[key].name, url: null, songs: null, error: "Not created yet" };
+      try {
+        const [meta, head] = await Promise.all([
+          sp<{ name?: string; external_urls?: { spotify?: string } }>(`/playlists/${id}?fields=name,external_urls`),
+          sp<{ total?: number }>(`/playlists/${id}/items?limit=1`),
+        ]);
+        return { key, name: meta.name ?? PLAYLISTS[key].name, url: meta.external_urls?.spotify ?? null, songs: head.total ?? null, error: null };
+      } catch (e) {
+        return { key, name: PLAYLISTS[key].name, url: null, songs: null, error: (e as Error).message.slice(0, 160) };
+      }
+    }),
+  );
+  let songOfDay: string | null = null;
+  let songOfDayError: string | null = null;
+  try {
+    const [first] = await songsForHer(1);
+    songOfDay = first ? `${first.track.title} · ${first.track.artist} (added ${first.addedAt ?? "?"})` : null;
+  } catch (e) {
+    songOfDayError = (e as Error).message.slice(0, 200);
+  }
+  return { playlists, songOfDay, songOfDayError };
 }
 
 /* ============================================================
@@ -218,13 +248,51 @@ const PLAYLISTS: Record<PlaylistKey, { name: string; description: string }> = {
   from_her_playlist: { name: `From ${PEOPLE.her} 💌`, description: `Songs ${PEOPLE.her} dedicated to you from Jarvis.` },
 };
 
-async function createPlaylist(key: PlaylistKey): Promise<string> {
-  const p = await sp<{ id: string }>("/me/playlists", {
-    method: "POST",
-    body: { ...PLAYLISTS[key], public: false },
-  });
-  await saveSpotifyAccount({ [key]: p.id });
-  return p.id;
+interface SimplePlaylist {
+  id: string;
+  name: string;
+  owner?: { id?: string };
+  items?: { total?: number };
+  /** Older field name for the song count. */
+  tracks?: { total?: number };
+}
+
+/**
+ * A playlist of his with this exact name already (e.g. made by hand, or by an earlier
+ * attempt): reuse the one with the most songs instead of making yet another.
+ */
+async function findExisting(name: string): Promise<string | null> {
+  const me = await sp<{ id: string }>("/me");
+  let best: { id: string; songs: number } | null = null;
+  for (let offset = 0; offset < 500; offset += 50) {
+    const page = await sp<{ items: (SimplePlaylist | null)[]; next: string | null }>(`/me/playlists?limit=50&offset=${offset}`);
+    for (const p of page.items ?? []) {
+      if (!p || p.name !== name || p.owner?.id !== me.id) continue;
+      const songs = p.items?.total ?? p.tracks?.total ?? 0;
+      if (!best || songs > best.songs) best = { id: p.id, songs };
+    }
+    if (!page.next) break;
+  }
+  return best?.id ?? null;
+}
+
+let creating: Partial<Record<PlaylistKey, Promise<string>>> = {};
+
+async function createPlaylist(key: PlaylistKey, reuse = true): Promise<string> {
+  // One at a time per playlist, so parallel requests can't each make a copy.
+  creating[key] ??= (async () => {
+    try {
+      const existing = reuse ? await findExisting(PLAYLISTS[key].name) : null;
+      const id =
+        existing ??
+        (await sp<{ id: string }>("/me/playlists", { method: "POST", body: { ...PLAYLISTS[key], public: false } })).id;
+      await updateSpotifyAccount({ [key]: id });
+      return id;
+    } finally {
+      creating = { ...creating, [key]: undefined };
+    }
+  })();
+  return creating[key]!;
 }
 
 export async function ensurePlaylists() {
@@ -239,7 +307,8 @@ async function withPlaylist<T>(key: PlaylistKey, run: (id: string) => Promise<T>
   try {
     return await run(id);
   } catch (e) {
-    if (e instanceof SpotifyError && e.status === 404) return run(await createPlaylist(key));
+    // He deleted it: make a fresh one (not a same-named one, which may be the deleted one's twin).
+    if (e instanceof SpotifyError && e.status === 404) return run(await createPlaylist(key, false));
     throw e;
   }
 }

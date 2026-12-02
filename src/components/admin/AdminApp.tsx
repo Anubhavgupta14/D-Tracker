@@ -524,6 +524,11 @@ interface SpotifyState {
   displayName: string | null;
   reconnectBy: string | null;
   daysLeft?: number | null;
+  check?: {
+    playlists: { key: string; name: string; url: string | null; songs: number | null; error: string | null }[];
+    songOfDay: string | null;
+    songOfDayError: string | null;
+  } | null;
 }
 
 const SPOTIFY_RESULT: Record<string, string> = {
@@ -607,6 +612,35 @@ function SpotifyCard({ onLocked }: { onLocked: () => void }) {
         <p className={`text-xs ${daysLeft <= 14 ? "font-semibold text-berry" : "text-ink-soft"}`}>
           Spotify makes you reconnect every 6 months: by {fmtDateTime(state.reconnectBy!)} ({daysLeft} days left).
         </p>
+      )}
+      {state?.check && (
+        <div className="space-y-2 rounded-2xl bg-bg p-3 text-sm">
+          <p>
+            <span className="font-semibold">{PEOPLE.her}&apos;s song of the day right now: </span>
+            {state.check.songOfDay ?? (state.check.songOfDayError ? "" : "none yet")}
+            {state.check.songOfDayError && <span className="text-berry">error: {state.check.songOfDayError}</span>}
+          </p>
+          <p className="text-xs text-ink-soft">The app uses exactly these playlists (open them to check you added songs to the right one):</p>
+          <ul className="space-y-1">
+            {state.check.playlists.map((p) => (
+              <li key={p.key} className="flex flex-wrap items-center justify-between gap-2">
+                {p.url ? (
+                  <a className="font-semibold underline" href={p.url} target="_blank" rel="noreferrer">
+                    {p.name}
+                  </a>
+                ) : (
+                  <span className="font-semibold">{p.name}</span>
+                )}
+                <span className={p.error ? "text-berry" : "text-ink-soft"}>
+                  {p.error ?? `${p.songs ?? 0} song${p.songs === 1 ? "" : "s"}`}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <button className="btn btn-ghost text-sm" onClick={() => void load()}>
+            Check again
+          </button>
+        </div>
       )}
       {result && <p className="text-sm font-semibold text-mint">{result}</p>}
       {err && <p className="text-sm font-semibold text-berry">{err}</p>}
