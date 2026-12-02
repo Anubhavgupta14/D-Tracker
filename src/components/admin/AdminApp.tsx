@@ -197,6 +197,8 @@ function Dashboard({ onLocked }: { onLocked: () => void }) {
 
       <Controls hasActive={Boolean(active)} onRequested={() => void load(null)} onLocked={onLocked} />
 
+      <Compose onLocked={onLocked} />
+
       {selected ? (
         <section className="card space-y-4 p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -407,6 +409,108 @@ function Controls({
       {note && <p className="text-sm font-semibold text-mint">{note}</p>}
       {err && <p className="text-sm font-semibold text-berry">{err}</p>}
     </section>
+  );
+}
+
+/* ---------------- Compose: one notification, written by you, sent when you press send ---------------- */
+
+const OPEN_CHOICES = [
+  { id: "app", label: "Just open the app" },
+  { id: "surprise", label: "Her portrait surprise" },
+  { id: "jarvis", label: "Jarvis" },
+  { id: "care", label: "Comfort Corner" },
+] as const;
+
+function Compose({ onLocked }: { onLocked: () => void }) {
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [open, setOpen] = useState<(typeof OPEN_CHOICES)[number]["id"]>("app");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const [err, setErr] = useState("");
+
+  const send = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim() || !body.trim() || busy) return;
+    if (!confirm(`Send this to ${PEOPLE.her}'s phone now?\n\n${title.trim()}\n${body.trim()}`)) return;
+    setBusy(true);
+    setErr("");
+    setNote("");
+    try {
+      const res = await fetch("/api/admin/notify", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title, body, open }),
+      });
+      if (res.status === 401) return onLocked();
+      const j = (await res.json()) as { sent?: number; devices?: number; problems?: string[]; error?: string };
+      if (!res.ok) throw new Error(j.error ?? `Error ${res.status}`);
+      if (!j.sent) throw new Error(j.problems?.[0] ?? "Expo didn't accept it for any device.");
+      setNote(`Sent to ${j.sent}/${j.devices} device${j.devices === 1 ? "" : "s"}. It pops up as soon as her phone is online.`);
+      setTitle("");
+      setBody("");
+    } catch (e2) {
+      setErr((e2 as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={send} className="card space-y-4 p-4 sm:p-5">
+      <div>
+        <h2 className="font-display text-lg font-semibold">Send {PEOPLE.her} a notification</h2>
+        <p className="text-sm text-ink-soft">Only what you write here, only when you press send. Nothing automatic.</p>
+      </div>
+      <label className="block space-y-1">
+        <span className="text-sm font-semibold">Title</span>
+        <input
+          className="date-input"
+          value={title}
+          maxLength={65}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="Something's waiting for you 🎁"
+        />
+      </label>
+      <label className="block space-y-1">
+        <span className="text-sm font-semibold">Message</span>
+        <textarea
+          className="date-input min-h-24 resize-y"
+          value={body}
+          maxLength={240}
+          onChange={(e) => setBody(e.target.value)}
+          placeholder="Open Jarvis when you get a minute 💗"
+        />
+        <span className="block text-right text-xs text-ink-soft">{body.length}/240</span>
+      </label>
+      <label className="block space-y-1">
+        <span className="text-sm font-semibold">When she taps it, open</span>
+        <select className="date-input" value={open} onChange={(e) => setOpen(e.target.value as typeof open)}>
+          {OPEN_CHOICES.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.label}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      {(title.trim() || body.trim()) && (
+        <div className="rounded-2xl bg-bg p-3" aria-label="Preview">
+          <p className="text-xs font-semibold text-ink-soft">Jarvis · now</p>
+          <p className="font-semibold">{title.trim() || "Title"}</p>
+          <p className="text-sm">{body.trim() || "Message"}</p>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs text-ink-soft">Needs the new APK on her phone (push only works from that build).</p>
+        <button className="btn btn-primary" type="submit" disabled={busy || !title.trim() || !body.trim()}>
+          {busy ? "Sending…" : "🔔 Send now"}
+        </button>
+      </div>
+      {note && <p className="text-sm font-semibold text-mint">{note}</p>}
+      {err && <p className="text-sm font-semibold text-berry">{err}</p>}
+    </form>
   );
 }
 

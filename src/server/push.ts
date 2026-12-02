@@ -18,6 +18,9 @@ export interface PushMessage {
   title?: string;
   body?: string;
   priority?: "default" | "normal" | "high";
+  /** Android notification channel; the app creates "messages" with high importance (pops up). */
+  channelId?: string;
+  sound?: "default" | null;
 }
 
 export interface PushTicket {
