@@ -384,17 +384,42 @@ interface PlaylistItem {
 }
 
 /** The newest `count` songs in one of the playlists, newest first. */
-async function newestItems(key: PlaylistKey, count: number): Promise<{ track: Track; addedAt: string | null }[]> {
+/** Hard cap on how many songs we read from one playlist (Spotify pages are 50 each). */
+const MAX_PLAYLIST_SONGS = 500;
+
+/** The newest `count` songs in one of the playlists (all of them by default), newest first. */
+async function newestItems(key: PlaylistKey, count = MAX_PLAYLIST_SONGS): Promise<{ track: Track; addedAt: string | null }[]> {
   return withPlaylist(key, async (id) => {
     const head = await sp<{ total: number }>(`/playlists/${id}/items?limit=1`);
     if (!head.total) return [];
-    const take = Math.min(count, 50);
-    const offset = Math.max(0, head.total - take);
-    const page = await sp<{ items: PlaylistItem[] }>(`/playlists/${id}/items?limit=${take}&offset=${offset}`);
-    return page.items
+    const want = Math.min(count, MAX_PLAYLIST_SONGS, head.total);
+    const offsets: number[] = [];
+    for (let offset = head.total - want; offset < head.total; offset += 50) offsets.push(offset);
+    const pages = await Promise.all(
+      offsets.map((offset) =>
+        sp<{ items: PlaylistItem[] }>(`/playlists/${id}/items?limit=${Math.min(50, head.total - offset)}&offset=${offset}`),
+      ),
+    );
+    return pages
+      .flatMap((p) => p.items ?? [])
       .map((i) => ({ track: toTrack(i.item ?? i.track), addedAt: i.added_at }))
       .filter((x): x is { track: Track; addedAt: string | null } => x.track !== null)
       .reverse();
+  });
+}
+
+/** Name, Spotify link and song count of the playlist he dedicates songs in. */
+export async function forHerPlaylistInfo(): Promise<{ name: string; url: string | null; total: number }> {
+  return withPlaylist("for_her_playlist", async (id) => {
+    const [meta, head] = await Promise.all([
+      sp<{ name?: string; external_urls?: { spotify?: string } }>(`/playlists/${id}?fields=name,external_urls`),
+      sp<{ total?: number }>(`/playlists/${id}/items?limit=1`),
+    ]);
+    return {
+      name: meta.name ?? PLAYLISTS.for_her_playlist.name,
+      url: meta.external_urls?.spotify ?? `https://open.spotify.com/playlist/${id}`,
+      total: head.total ?? 0,
+    };
   });
 }
 
@@ -407,10 +432,10 @@ async function addToPlaylist(key: PlaylistKey, uri: string) {
    ============================================================ */
 
 /** His dedications to her, newest first; the first one is her song of the day. */
-export const songsForHer = (count = 10) => newestItems("for_her_playlist", count);
+export const songsForHer = (count?: number) => newestItems("for_her_playlist", count);
 
 /** Songs she saved to their shared playlist, newest first. */
-export const ourSongs = (count = 50) => newestItems("us_playlist", count);
+export const ourSongs = (count?: number) => newestItems("us_playlist", count);
 
 export const saveToOurs = async (id: string) => addToPlaylist("us_playlist", (await getTrack(id)).uri);
 

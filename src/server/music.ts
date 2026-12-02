@@ -3,6 +3,7 @@ import { addSongDedication, listSongDedications } from "./db";
 import { mailConfig, mailError, sendMail } from "./jarvis/mail";
 import {
   addToFromHer,
+  forHerPlaylistInfo,
   getTrack,
   hisNowPlaying,
   hisRecentSongs,
@@ -28,10 +29,11 @@ async function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Pr
 }
 export const forget = (key: string) => cache.delete(key);
 
-export const getSongsForHer = () => cached("forHer", 30_000, () => songsForHer(10));
+export const getSongsForHer = () => cached("forHer", 30_000, () => songsForHer());
+export const getForHerPlaylist = () => cached("forHerInfo", 60_000, forHerPlaylistInfo);
 export const getHisRecent = () => cached("recent", 60_000, hisRecentSongs);
 export const getNowPlaying = () => cached("now", 4_000, hisNowPlaying);
-export const getOurSongs = () => cached("ours", 30_000, () => ourSongs(50));
+export const getOurSongs = () => cached("ours", 30_000, () => ourSongs());
 
 /** Everything the "Us" tab opens with. Each part fails on its own, so one hiccup doesn't blank the screen. */
 export async function musicToday() {
@@ -46,12 +48,13 @@ export async function musicToday() {
       return null;
     }
   };
-  const [forHer, recent, now] = await Promise.all([
+  const [forHer, forHerPlaylist, recent, now] = await Promise.all([
     soft("forHer", getSongsForHer()),
+    soft("forHerPlaylist", getForHerPlaylist()),
     soft("recent", getHisRecent()),
     soft("now", getNowPlaying()),
   ]);
-  return { forHer: forHer ?? [], recent: recent ?? [], now, problems };
+  return { forHer: forHer ?? [], forHerPlaylist, recent: recent ?? [], now, problems };
 }
 
 /* ============================================================
