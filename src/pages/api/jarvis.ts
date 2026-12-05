@@ -12,7 +12,7 @@ import {
 import { getHistory, getSettings, saveHistory, updateSettings } from "@/server/db";
 import { generate } from "@/server/jarvis/gemini";
 import { systemPrompt, toolLabel } from "@/server/jarvis/prompt";
-import { gitaWisdom, reverseGeocode, sendToEngineer, spotifyMusic, webSearch, withSpotifyTracks } from "@/server/jarvis/tools";
+import { gitaWisdom, reverseGeocode, sendToEngineer, setBusyTool, spotifyMusic, webSearch, withSpotifyTracks } from "@/server/jarvis/tools";
 import { musicContextLine } from "@/server/music";
 import { requireSession, sameOrigin } from "@/server/session";
 
@@ -168,7 +168,9 @@ async function runCalls(
               ? gitaWisdom(call.args)
               : call.name === "spotify_music"
                 ? await spotifyMusic(call.args)
-                : await sendToEngineer(call.args);
+                : call.name === "set_busy"
+                  ? await setBusyTool(call.args)
+                  : await sendToEngineer(call.args);
       } else if (kind === "action") {
         if (call.name === "call_engineer" && !body.context.canCall) {
           result = { error: "His phone number isn't set up in the app yet. Offer to email him instead." };
@@ -220,6 +222,8 @@ function summarize(name: ToolName, r: Record<string, unknown>): string {
       return `${(r.verses as unknown[] | undefined)?.length ?? 0} verses`;
     case "send_to_engineer":
       return "Delivered to his inbox";
+    case "set_busy":
+      return String(r.status ?? "Done").split(".")[0];
     case "spotify_music":
       return r.tracks ? `${(r.tracks as unknown[]).length} songs` : r.dedicated ? (r.emailed_him ? "Dedicated, he's been emailed" : "Dedicated") : r.saved_to ? "Saved" : r.queued ? "Queued on his Spotify" : "Got his music";
     case "get_location":

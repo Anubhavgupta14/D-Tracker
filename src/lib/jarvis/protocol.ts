@@ -64,7 +64,8 @@ export type ToolName =
   | "open_comfort_tool"
   | "log_cycle"
   | "start_help_mode"
-  | "spotify_music";
+  | "spotify_music"
+  | "set_busy";
 
 /**
  * Where each tool runs:
@@ -84,6 +85,7 @@ export const TOOL_KIND: Record<ToolName, "server" | "action" | "ask"> = {
   log_cycle: "action",
   start_help_mode: "action",
   spotify_music: "server",
+  set_busy: "server",
 };
 
 export interface DatePlanStop {
@@ -287,6 +289,20 @@ export const FUNCTION_DECLARATIONS = [
         note: { ...STR, description: "For dedicate: optional note from her to him." },
       },
       required: ["action"],
+    },
+  },
+  {
+    name: "set_busy",
+    description:
+      "Set her Jarvis 'busy' status, which Anubhav sees on his page (it's a status for him, not the phone's Do Not Disturb). Use when she says she's busy, in a session or with patients, in a meeting, can't talk, or asks to mark herself busy/free. busy=false when she says she's free or available again. minutes = how long if she says (e.g. 'for 2 hours' = 120, 'till 6' = minutes from now until 6); leave it out for 'until I turn it off'. note = a few words like 'With patients'.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        busy: { type: "BOOLEAN" },
+        minutes: { ...NUM, description: "How long, in minutes. Omit for until she turns it off." },
+        note: { ...STR, description: "Optional short reason, in her words." },
+      },
+      required: ["busy"],
     },
   },
   {

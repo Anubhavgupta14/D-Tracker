@@ -357,3 +357,20 @@ export const listHealthDays = (days = 30) =>
 
 /** She turned sharing off: forget everything she shared. */
 export const deleteAllHealthDays = () => rest("health_daily?day=not.is.null", { method: "DELETE" });
+
+/* ---------- Her busy status (she sets it; the admin page shows it) ---------- */
+
+export interface BusyRow {
+  busy: boolean;
+  busy_until: string | null;
+  note: string | null;
+  set_at: string;
+}
+
+export async function getBusy(): Promise<BusyRow | null> {
+  const rows = await rest<BusyRow[]>("busy_status?select=busy,busy_until,note,set_at&id=eq.1");
+  return rows[0] ?? null;
+}
+
+export const saveBusy = (row: Omit<BusyRow, "set_at">) =>
+  rest("busy_status", { method: "POST", body: [{ id: 1, ...row, set_at: new Date().toISOString() }], prefer: UPSERT });

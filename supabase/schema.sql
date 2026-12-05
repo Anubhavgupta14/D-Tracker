@@ -181,6 +181,17 @@ create table if not exists public.health_daily (
   updated_at   timestamptz not null default now()
 );
 
+-- ---------- Her "busy" status (shown to him on the admin page) ----------
+
+-- Single row. busy_until null with busy = true means "until she turns it off".
+create table if not exists public.busy_status (
+  id          int primary key default 1 check (id = 1),
+  busy        boolean not null default false,
+  busy_until  timestamptz,
+  note        text,
+  set_at      timestamptz not null default now()
+);
+
 -- ---------- Keep updated_at fresh ----------
 
 create or replace function public.touch_updated_at() returns trigger
@@ -216,4 +227,5 @@ alter table public.admin_login_failures  enable row level security;
 alter table public.spotify_account       enable row level security;
 alter table public.song_dedications      enable row level security;
 alter table public.health_daily          enable row level security;
+alter table public.busy_status           enable row level security;
 -- (Intentionally no policies: anon/authenticated roles get nothing.)

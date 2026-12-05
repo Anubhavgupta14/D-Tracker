@@ -102,6 +102,8 @@ export function toolLabel(name: string, args: Record<string, unknown>): string {
       return "Updating your tracker";
     case "start_help_mode":
       return "Starting Help mode";
+    case "set_busy":
+      return args.busy === false ? "Marking you available" : "Marking you busy";
     case "spotify_music":
       return args.action === "search"
         ? `Searching Spotify: ${String(args.query ?? "").slice(0, 50)}`

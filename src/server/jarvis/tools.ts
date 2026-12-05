@@ -1,6 +1,7 @@
 import { PEOPLE } from "@/lib/config";
 import { type Feeling, findWisdom } from "./gita";
 import { mailConfig, mailError, sendMail } from "./mail";
+import { clearBusy, setBusy } from "../busy";
 import { dedicateToHim, getHisRecent, getNowPlaying, getSongsForHer } from "../music";
 import { isTrackId, queueForHim, saveToOurs, searchTracks, SpotifyError, type Track } from "../spotify";
 
@@ -236,4 +237,21 @@ export async function withSpotifyTracks(args: Record<string, unknown>): Promise<
   const timeout = new Promise<null>((r) => setTimeout(() => r(null), 4000));
   const found = await Promise.race([lookup, timeout]);
   return found ? { ...args, songs: found } : args;
+}
+
+/* ---------- Her busy status (shown to Anubhav) ---------- */
+
+export async function setBusyTool(args: Record<string, unknown>): Promise<Result> {
+  try {
+    if (args.busy === false) {
+      await clearBusy();
+      return { ok: true, status: `Available. ${PEOPLE.him} sees she's free.` };
+    }
+    const minutes = typeof args.minutes === "number" && args.minutes > 0 ? args.minutes : null;
+    const s = await setBusy(minutes, typeof args.note === "string" ? args.note : null);
+    const until = s.until ? new Date(s.until).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }) : null;
+    return { ok: true, status: `Busy${until ? ` until ${until}` : " until she turns it off"}. ${PEOPLE.him} can see it.` };
+  } catch (e) {
+    return { error: `Couldn't set the status: ${(e as Error).message}` };
+  }
 }

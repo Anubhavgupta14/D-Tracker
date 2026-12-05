@@ -193,6 +193,8 @@ function Dashboard({ onLocked }: { onLocked: () => void }) {
 
       {error && <p className="card p-4 text-sm font-semibold text-berry">{error}</p>}
 
+      <BusyBadge onLocked={onLocked} />
+
       <StatusCard active={active} last={viewingLive ? last : undefined} now={now} />
 
       <Controls hasActive={Boolean(active)} onRequested={() => void load(null)} onLocked={onLocked} />
@@ -515,6 +517,58 @@ function Compose({ onLocked }: { onLocked: () => void }) {
       {note && <p className="text-sm font-semibold text-mint">{note}</p>}
       {err && <p className="text-sm font-semibold text-berry">{err}</p>}
     </form>
+  );
+}
+
+/* ---------------- Her busy status (a Jarvis status she sets; not her phone's DND) ---------------- */
+
+interface Busy {
+  busy: boolean;
+  until: string | null;
+  note: string | null;
+  since: string | null;
+}
+
+function BusyBadge({ onLocked }: { onLocked: () => void }) {
+  const [busy, setBusy] = useState<Busy | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/status");
+      if (res.status === 401) return onLocked();
+      if (res.ok) setBusy((await res.json()) as Busy);
+    } catch {
+      /* keep the last known status */
+    }
+  }, [onLocked]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- kicking off the initial async load
+    void load();
+    const t = setInterval(() => {
+      if (document.visibilityState === "visible") void load();
+    }, 30_000);
+    return () => clearInterval(t);
+  }, [load]);
+
+  if (!busy) return null;
+  return (
+    <div className={`card flex items-center gap-4 p-4 ${busy.busy ? "ring-2 ring-berry" : ""}`}>
+      <span className={`h-3 w-3 shrink-0 rounded-full ${busy.busy ? "bg-berry" : "bg-mint"}`} />
+      <div className="min-w-0">
+        <p className="font-display text-lg font-semibold">
+          {busy.busy ? `${PEOPLE.her} is busy` : `${PEOPLE.her} is available`}
+          {busy.busy && busy.note ? ` · ${busy.note}` : ""}
+        </p>
+        <p className="text-sm text-ink-soft">
+          {busy.busy
+            ? `${busy.until ? `Until ${fmtTime(busy.until)}` : "Until she turns it off"}${busy.since ? ` · since ${fmtTime(busy.since)}` : ""}`
+            : busy.since
+              ? `Since ${fmtDateTime(busy.since)}`
+              : "No busy status set yet"}
+        </p>
+      </div>
+    </div>
   );
 }
 
